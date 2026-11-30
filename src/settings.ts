@@ -1,5 +1,5 @@
-import { PluginSettingTab, type SettingDefinitionItem } from 'obsidian';
-import { sponsorsSettingItems } from './license/github-obsidian';
+import { PluginSettingTab, type SettingDefinitionItem, type Setting } from 'obsidian';
+import { sponsorsSettingItems, proNoticeKind, renderProValueCard } from './license/github-obsidian';
 import { PRO_UI } from './pro';
 import type CsvFormulaShieldPlugin from './main';
 import type { Policy } from './csv';
@@ -32,7 +32,7 @@ export class ShieldSettingTab extends PluginSettingTab {
 	productSettingDefinitions(): SettingDefinitionItem[] {
 		return [
 			{ name: 'Retain strict negative numbers', desc: 'Default for a new preview. Off escapes -12. On retains decimal numbers such as -12, -0.5 and -2e3.', control: { type: 'toggle', key: 'retainNegativeNumbers', defaultValue: false } },
-			...(this.owner.pro ? sponsorsSettingItems(this.owner.pro, PRO_UI) : []),
+			{ name: 'Pro catalog value', visible: () => !this.owner.pro || proNoticeKind(this.owner.pro) === 'pitch', render: (setting: Setting) => { setting.settingEl.empty(); renderProValueCard(setting.settingEl, { pluginId: 'csv-formula-shield', surface: 'settings', detail: PRO_UI.proSummary }); } }, ...(this.owner.pro ? sponsorsSettingItems(this.owner.pro, PRO_UI) : []),
 		];
 	}
 }
