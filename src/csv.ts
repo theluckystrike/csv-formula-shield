@@ -10,11 +10,14 @@ export interface Finding { row: number; column: number; header: string; before: 
 export interface Audit { rows: string[][]; findings: Finding[]; output: string }
 
 export function risky(cell: string, policy: Policy): boolean {
-	return PREFIXES.has(cell.charAt(0)) && !(policy.retainNegativeNumbers && NEGATIVE_NUMBER.test(cell));
+	if (typeof cell !== 'string' || !cell.length) return false;
+	const retain = Boolean(policy?.retainNegativeNumbers);
+	return PREFIXES.has(cell.charAt(0)) && !(retain && NEGATIVE_NUMBER.test(cell));
 }
 
 /** Comma CSV, text cells, with no formula evaluation or prefix normalization. */
 export function parseCsv(input: string): string[][] {
+	if (typeof input !== 'string') throw new Error('The source is empty.');
 	if (new TextEncoder().encode(input).byteLength > MAX_BYTES) throw new Error('The source is over 1 MiB. No copy was written.');
 	if (input.includes('\u0000') || input.includes('\ufffd')) throw new Error('Use a UTF-8 CSV without NUL or replacement characters.');
 	const text = input.replace(/^\uFEFF/, '');
@@ -32,6 +35,7 @@ export function parseCsv(input: string): string[][] {
 }
 
 export function writeCsv(rows: string[][]): string {
+	if (!Array.isArray(rows) || !rows.length) return '';
 	return Papa.unparse(rows, { delimiter: ',', quotes: true, newline: '\r\n', escapeFormulae: false });
 }
 
@@ -49,12 +53,14 @@ export function auditCsv(input: string, policy: Policy): Audit {
 
 /** Visible control characters, bounded so a long cell cannot fill the dialog. */
 export function previewText(text: string): string {
-	const visible = JSON.stringify(text);
+	const visible = JSON.stringify(typeof text === 'string' ? text : '');
 	return visible.length > 180 ? visible.slice(0, 177) + '…' : visible;
 }
 
 export function copyName(sourcePath: string, exists: (path: string) => boolean): string {
-	const stem = sourcePath.replace(/\.csv$/i, '') + '.escaped';
+	if (typeof sourcePath !== 'string' || !sourcePath.trim()) throw new Error('Choose a CSV file.');
+	const normalized = sourcePath.replace(/\\/g, '/').replace(/^\/+/, '');
+	const stem = normalized.replace(/\.csv$/i, '') + '.escaped';
 	for (let n = 0; n < 10000; n++) {
 		const path = `${stem}${n ? ` ${n + 1}` : ''}.csv`;
 		if (!exists(path)) return path;

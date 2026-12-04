@@ -12,8 +12,13 @@ export function normalizeSettings(saved: unknown): ShieldSettings {
 	const s = saved && typeof saved === 'object' ? saved as Record<string, unknown> : {};
 	const policies: Record<string, Policy> = Object.create(null) as Record<string, Policy>;
 	if (s.policies && typeof s.policies === 'object') {
-		for (const [path, policy] of Object.entries(s.policies as Record<string, unknown>).slice(0, 200)) {
+		let count = 0;
+		for (const [rawPath, policy] of Object.entries(s.policies as Record<string, unknown>)) {
+			if (count >= 200) break;
+			const path = rawPath.replace(/\\/g, '/').trim();
+			if (!path || path === '__proto__' || path === 'constructor' || path === 'prototype') continue;
 			if (policy && typeof policy === 'object' && 'retainNegativeNumbers' in policy && typeof policy.retainNegativeNumbers === 'boolean') {
+				if (!(path in policies)) count++;
 				policies[path] = { retainNegativeNumbers: policy.retainNegativeNumbers };
 			}
 		}

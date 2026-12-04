@@ -48,9 +48,11 @@ export default class CsvFormulaShieldPlugin extends Plugin {
 	private stopped = false;
 
 	async onload(): Promise<void> {
+		this.stopped = false;
 		// First: "What's new" reads its state before the settings load (packages/hello). It does not wait.
 		setupHello(this, WHATS_NEW);
 		await this.loadSettings();
+		if (this.stopped) return;
 		this.pro = createGitHubSponsors(this.app, this.manifest.id, SPONSORS, this);
 		this.pro.init();
 		bindPro(this.pro);
@@ -62,14 +64,15 @@ export default class CsvFormulaShieldPlugin extends Plugin {
 		this.app.workspace.onLayoutReady(() => {
 			if (this.stopped) return;
 			void this.pro?.refresh();
-			this.registerInterval(window.setInterval(() => void this.pro?.refresh(), 6 * 60 * 60 * 1000));
+			this.registerInterval(window.setInterval(() => { if (!this.stopped) void this.pro?.refresh(); }, 6 * 60 * 60 * 1000));
 		});
 	}
 
 	onunload(): void {
 		this.stopped = true;
-		for (const dialog of this.dialogs) dialog.close();
+		for (const dialog of [...this.dialogs]) dialog.close();
 		this.dialogs.clear();
+		this.pro = null;
 		resetPro();
 	}
 
@@ -77,9 +80,10 @@ export default class CsvFormulaShieldPlugin extends Plugin {
 	async saveSettings(): Promise<void> { await this.saveData(this.settings); }
 	files(): TFile[] { return this.app.vault.getFiles().filter((f) => f.extension.toLowerCase() === 'csv').sort((a, b) => a.path.localeCompare(b.path)); }
 	policy(path: string): Policy {
-		return { retainNegativeNumbers: (isPro() ? this.settings.policies[path]?.retainNegativeNumbers : undefined) ?? this.settings.retainNegativeNumbers };
+		const key = typeof path === 'string' ? normalizePath(path) : '';
+		return { retainNegativeNumbers: (isPro() && key ? this.settings.policies[key]?.retainNegativeNumbers : undefined) ?? this.settings.retainNegativeNumbers };
 	}
-	show(dialog: Modal): void { this.dialogs.add(dialog); dialog.open(); }
+	show(dialog: Modal): void { if (this.stopped) return; this.dialogs.add(dialog); dialog.open(); }
 	forget(dialog: Modal): void { this.dialogs.delete(dialog); }
 	needsPro(): boolean {
 		if (isPro()) return true;
@@ -91,8 +95,8 @@ export default class CsvFormulaShieldPlugin extends Plugin {
 		this.show(new CsvPicker(this));
 	}
 	async readSource(file: TFile): Promise<string> {
-		if (file.extension.toLowerCase() !== 'csv') throw new Error('Choose a CSV file.');
-		if (file.stat.size > MAX_BYTES) throw new Error('The source is over 1 MiB. No copy was written.');
+		if (!file || typeof file.extension !== 'string' || file.extension.toLowerCase() !== 'csv') throw new Error('Choose a CSV file.');
+		if (typeof file.stat?.size !== 'number' || !Number.isFinite(file.stat.size) || file.stat.size < 0 || file.stat.size > MAX_BYTES) throw new Error('The source is over 1 MiB. No copy was written.');
 		return this.app.vault.read(file);
 	}
 	async preview(file: TFile): Promise<void> {
@@ -104,9 +108,11 @@ export default class CsvFormulaShieldPlugin extends Plugin {
 		} catch (e) { this.error(e); }
 	}
 	async savePolicy(path: string, policy: Policy): Promise<boolean> {
-		if (!this.needsPro()) return false;
-		if (!(path in this.settings.policies) && Object.keys(this.settings.policies).length >= 200) throw new Error('The saved policy limit is 200 source files.');
-		this.settings.policies[path] = { ...policy };
+		if (this.stopped || !this.needsPro()) return false;
+		const key = typeof path === 'string' ? normalizePath(path) : '';
+		if (!key) throw new Error('Choose a CSV file.');
+		if (!(key in this.settings.policies) && Object.keys(this.settings.policies).length >= 200) throw new Error('The saved policy limit is 200 source files.');
+		this.settings.policies[key] = { ...policy };
 		await this.saveSettings();
 		return true;
 	}
@@ -127,15 +133,16 @@ export default class CsvFormulaShieldPlugin extends Plugin {
 		if (this.needsPro()) this.show(new BatchModal(this));
 	}
 	async auditBatch(files: TFile[]): Promise<ReportFile[]> {
-		if (!this.needsPro()) return [];
-		if (!files.length || files.length > 20) throw new Error('Choose 1 to 20 CSV files.');
+		if (this.stopped || !this.needsPro()) return [];
+		if (!Array.isArray(files) || !files.length || files.length > 20) throw new Error('Choose 1 to 20 CSV files.');
 		const report: ReportFile[] = [];
 		for (const file of files) {
+			if (this.stopped) return [];
 			const policy = this.policy(file.path);
 			try { report.push({ path: file.path, policy, findings: auditCsv(await this.readSource(file), policy).findings }); }
 			catch (e) { report.push({ path: file.path, policy, error: e instanceof Error ? e.message : String(e) }); }
 		}
-		return report;
+		return this.stopped ? [] : report;
 	}
 	async writeReport(report: ReportFile[]): Promise<TFile | null> {
 		if (!this.needsPro() || this.stopped) return null;
@@ -206,8 +213,10 @@ class PreviewModal extends Modal {
 
 class BatchModal extends Modal {
 	private selected = new Set<TFile>();
+	private closed = false;
 	constructor(private owner: CsvFormulaShieldPlugin) { super(owner.app); }
 	onOpen(): void {
+		this.closed = false;
 		this.modalEl.classList.add('csv-shield-modal');
 		this.setTitle(proLabel('Combined CSV audit'));
 		const el = this.contentEl;
@@ -220,17 +229,17 @@ class BatchModal extends Modal {
 			b.setDisabled(true);
 			try {
 				const report = await this.owner.auditBatch([...this.selected]);
-				if (!report.length || !this.containerEl.isConnected) return;
+				if (this.closed || !report.length || !this.containerEl.isConnected) return;
 				el.empty();
 				this.setTitle(proLabel('Audit report preview'));
 				for (const item of report) el.createEl('p', { text: `${item.path}: ${item.error ?? `${item.findings?.length ?? 0} affected cells`}` });
 				new Setting(el).addButton((button) => button.setButtonText('Cancel').onClick(() => this.close())).addButton((button) => button.setButtonText('Write combined report').setCta().onClick(async () => {
 					button.setDisabled(true);
-					try { const file = await this.owner.writeReport(report); if (file) { new Notice(`Created ${file.path}.`); this.close(); } else button.setDisabled(false); }
-					catch (e) { this.owner.error(e); button.setDisabled(false); }
+					try { const file = await this.owner.writeReport(report); if (this.closed) return; if (file) { new Notice(`Created ${file.path}.`); this.close(); } else button.setDisabled(false); }
+					catch (e) { if (!this.closed) { this.owner.error(e); button.setDisabled(false); } }
 				}));
-			} catch (e) { this.owner.error(e); b.setDisabled(false); }
+			} catch (e) { if (!this.closed) { this.owner.error(e); b.setDisabled(false); } }
 		}));
 	}
-	onClose(): void { this.owner.forget(this); this.contentEl.empty(); }
+	onClose(): void { this.closed = true; this.owner.forget(this); this.contentEl.empty(); }
 }

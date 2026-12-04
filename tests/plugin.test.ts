@@ -124,6 +124,29 @@ describe('vault operations and Pro gates', () => {
 		await expect(plugin.auditBatch(Array(21).fill(file) as never)).rejects.toThrow('1 to 20');
 		plugin.onunload();
 		expect(await plugin.writeReport([])).toBeNull();
+		expect(await plugin.auditBatch([file as never])).toEqual([]);
+		expect(await plugin.savePolicy('data.csv', { retainNegativeNumbers: true })).toBe(false);
+	});
+	it('normalizes Windows paths in policies, guards non-finite file sizes, and aborts pending onload on unload', async () => {
+		pro(true); const { app, plugin, file } = setup();
+		expect(normalizeSettings({ policies: { 'sub\\data.csv': { retainNegativeNumbers: true }, constructor: { retainNegativeNumbers: true } } }).policies).toEqual({ 'sub/data.csv': { retainNegativeNumbers: true } });
+		expect(await plugin.savePolicy('sub\\data.csv', { retainNegativeNumbers: true })).toBe(true);
+		expect(plugin.policy('sub/data.csv').retainNegativeNumbers).toBe(true);
+
+		file.stat.size = Number.NaN;
+		await expect(plugin.readSource(file as never)).rejects.toThrow('over 1 MiB');
+		file.stat.size = -5;
+		await expect(plugin.readSource(file as never)).rejects.toThrow('over 1 MiB');
+		await expect(plugin.readSource(null as never)).rejects.toThrow('CSV file');
+
+		const plugin2 = new CsvFormulaShieldPlugin(app as never, manifest as never);
+		let finishLoad!: () => void;
+		plugin2.loadData = () => new Promise<null>((resolve) => { finishLoad = () => resolve(null); });
+		const loading = plugin2.onload();
+		plugin2.onunload();
+		finishLoad();
+		await loading;
+		expect(plugin2.pro).toBeNull();
 	});
 	it('pins the required GitHub Sponsors values', () => {
 		expect(SPONSORS).toEqual({ clientId: 'Ov23lic5UPGPZqhBlBGg', sponsorLogin: 'theluckystrike', minMonthlyUsd: 5, oneTimeUsd: 15, oneTimeMonths: 0, scope: 'read:user' });

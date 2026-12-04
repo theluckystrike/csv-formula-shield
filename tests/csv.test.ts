@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import vectors from './vectors/csv-formula-shield.json';
 import { runAcceptanceCase } from './scenarios';
-import { auditCsv, parseCsv, previewText, MAX_BYTES } from '../src/csv';
+import { auditCsv, copyName, parseCsv, previewText, risky, writeCsv, MAX_BYTES } from '../src/csv';
 
 describe('acceptance vectors', () => {
 	for (const vector of vectors.cases) it(vector.name, async () => expect(await runAcceptanceCase(vector.args[0])).toEqual(vector.expected));
@@ -26,5 +26,19 @@ describe('writer invariants', () => {
 	it('renders control characters and bounds long preview text', () => {
 		expect(previewText('\t\n\r')).toBe('"\\t\\n\\r"');
 		expect(previewText('x'.repeat(1000))).toHaveLength(178);
+		expect(previewText(undefined as never)).toBe('""');
+		expect(previewText(Number.NaN as never)).toBe('""');
+	});
+	it('handles null, empty, BOM+CRLF, and Windows paths defensively', () => {
+		expect(risky(null as never, { retainNegativeNumbers: false })).toBe(false);
+		expect(risky('', undefined as never)).toBe(false);
+		expect(risky('=1', null as never)).toBe(true);
+		expect(() => parseCsv(null as never)).toThrow('empty');
+		expect(parseCsv('\uFEFFa,b\r\n1,2\r\n')).toEqual([['a', 'b'], ['1', '2']]);
+		expect(writeCsv([])).toBe('');
+		expect(writeCsv(null as never)).toBe('');
+		expect(copyName('folder\\sub\\data.csv', () => false)).toBe('folder/sub/data.escaped.csv');
+		expect(() => copyName('', () => false)).toThrow('CSV file');
+		expect(() => copyName(null as never, () => false)).toThrow('CSV file');
 	});
 });
