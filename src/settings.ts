@@ -37,7 +37,7 @@ export class ShieldSettingTab extends PluginSettingTab {
 	productSettingDefinitions(): SettingDefinitionItem[] {
 		return [
 			{ name: 'Retain strict negative numbers', desc: 'Default for a new preview. Off escapes -12. On retains decimal numbers such as -12, -0.5 and -2e3.', control: { type: 'toggle', key: 'retainNegativeNumbers', defaultValue: false } },
-			{ name: 'Pro catalog value', visible: () => !this.owner.pro || proNoticeKind(this.owner.pro) === 'pitch', render: (setting: Setting) => { setting.settingEl.empty(); renderProValueCard(setting.settingEl, { pluginId: 'csv-formula-shield', surface: 'settings', detail: PRO_UI.proSummary }); } }, ...(this.owner.pro ? sponsorsSettingItems(this.owner.pro, PRO_UI) : []),
+			{ name: 'Pro catalog value', visible: () => !this.owner.pro || proNoticeKind(this.owner.pro) === 'pitch', render: (setting: Setting) => { setting.settingEl.empty(); renderProValueCard(setting.settingEl, { pluginId: 'csv-formula-shield', surface: 'settings', detail: PRO_UI.proSummary, proFeatures: ['Save up to 200 per-file export policies so each CSV remembers its negative number setting', 'Audit up to 20 vault CSV files together with affected cell counts and parse error summaries', 'Export a combined JSON audit report with original and escaped cell findings up to 20 MiB'] }); } }, ...(this.owner.pro ? sponsorsSettingItems(this.owner.pro, PRO_UI) : []),
 		];
 	}
 }
